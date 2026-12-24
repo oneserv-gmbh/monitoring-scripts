@@ -57,6 +57,10 @@ parser.add_argument(
     "-u", "--user-id", type=int, help="Gitlab user ID to limit check on this user's access tokens"
 )
 parser.add_argument(
+    "--tokens-page-url",
+    help="URL of the Gitlab page where the access tokens are managed (added to the output)",
+)
+parser.add_argument(
     "-t", "--timeout", type=int, help="Specify timeout for HTTP requests (default: 20)", default=20
 )
 parser.add_argument(
@@ -96,6 +100,13 @@ messages = []
 exit_code = 0
 exit_code_to_status = {0: "OK", 1: "WARNING", 2: "CRITICAL", 3: "UNKNOWN"}
 
+
+def print_tokens_page():
+    """Tell the reader where the access tokens are managed."""
+    if options.tokens_page_url:
+        print(f"Access tokens page: {options.tokens_page_url}")
+
+
 if options.group_id:
     url = f"{options.url}/api/v4/groups/{options.group_id}/access_tokens"
 elif options.project_id:
@@ -121,6 +132,7 @@ try:
                 "UNKNOWN - Fail to retrieve access token info from Gitlab API "
                 f"({data.get('message', r.status_code)})"
             )
+        print_tokens_page()
         sys.exit(3)
     data = r.json()
     logging.debug("Data retrieved (HTTP status code: %d):\n%s", r.status_code, data)
@@ -164,6 +176,7 @@ except Exception:  # pylint: disable=broad-except
         traceback.format_exc(),
     )
     print("UNKNOWN - Exception occurred retrieving personal access tokens from Gitlab API")
+    print_tokens_page()
     sys.exit(3)
 
 
@@ -171,5 +184,6 @@ if exit_code == 0:
     print("OK - No access token about to expire")
 else:
     print(f"{exit_code_to_status[exit_code]} - {', '.join(errors)}")
+print_tokens_page()
 print("\n".join(messages))
 sys.exit(exit_code)
