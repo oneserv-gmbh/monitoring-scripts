@@ -4,7 +4,8 @@
 Read-only: besides the token request only GET requests are sent. Modes:
 
   license  used vs. licensed user extensions, expiry of license and maintenance
-  updates  pending updates the 3CX itself reports (PBX, SBC, phones, ...)
+  updates  pending updates the 3CX itself reports (PBX, SBC, phones, ...);
+           alpha and beta releases are listed, but do not raise the state
   health   trunks registered, services running, age of the last backup
 
 The API key is read from the environment variable CHECK_3CX_PASSWORD, so it does
@@ -22,6 +23,8 @@ import urllib.parse
 import urllib.request
 
 OK, WARNING, CRITICAL, UNKNOWN = range(4)
+# we never install these; 3CX marks them only in the name ("New 20.0 Update 11 Alpha")
+PRERELEASE = re.compile(r"\b(alpha|beta)\b", re.IGNORECASE)
 NAMES = ("OK", "WARNING", "CRITICAL", "UNKNOWN")
 
 
@@ -113,14 +116,18 @@ def check_updates(updates):
     entries = updates.get("Entries") if isinstance(updates, dict) else None
     if not isinstance(entries, list):
         raise CheckError("field Entries missing in API answer")
-    pending = [e for e in entries if e.get("OutOfDate") and not e.get("Ignore")]
+    pending, skipped = [], []
+    for e in entries:
+        if not e.get("OutOfDate") or e.get("Ignore"):
+            continue
+        item = "%s %s -> %s (%s)" % (e.get("Category") or "?", e.get("LocalVersion") or "?",
+                                     e.get("ServerVersion") or "?", e.get("Name") or "?")
+        (skipped if PRERELEASE.search(e.get("Name") or "") else pending).append(item)
     perf = "updates=%d;1;;0" % len(pending)
+    note = "; alpha/beta not counted: %s" % "; ".join(skipped) if skipped else ""
     if not pending:
-        return OK, "no 3CX updates pending", perf
-    items = ["%s %s -> %s (%s)" % (e.get("Category") or "?", e.get("LocalVersion") or "?",
-                                   e.get("ServerVersion") or "?", e.get("Name") or "?")
-             for e in pending]
-    return WARNING, "%d update(s) pending: %s" % (len(pending), "; ".join(items)), perf
+        return OK, "no 3CX updates pending" + note, perf
+    return WARNING, "%d update(s) pending: %s%s" % (len(pending), "; ".join(pending), note), perf
 
 
 def check_health(status, args, now):
